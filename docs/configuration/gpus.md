@@ -15,7 +15,7 @@ in `basalt` itself, in `basalt-bench` and in `basalt-probe`.
 - Cards are numbered as `nvidia-smi` numbers them. The first card listed is the main card; `all` is every visible card in order, so
   GPU 0 is the main card. When `CUDA_VISIBLE_DEVICES` is set, the numbers count within its list.
 - The main card must be Blackwell (sm_120). A later card must be sm_120 too, except a peer card of sm_89 (Ada) in a build with
-  `-DPEER_ADA=ON` ([older peer card](#an-older-peer-card)).
+  `-DPEER_ADA=ON` or sm_86 (Ampere) in a build with `-DPEER_AMPERE=ON` ([older peer card](#an-older-peer-card)).
 - A number past the visible cards or a card listed twice stops the start with an error.
 - **Idle cards:** with `gpu` unset and more cards visible, every model warns once at start (`GPU 1 (RTX 5060 Ti) unused; to use
   more cards set gpu (0,1 or all) and gpu-mode`), in the CLI, the server and the bench. It is a warning, not an error. Naming a
@@ -123,8 +123,9 @@ another program may be using the card) and its experts shrink by the same amount
 
 ## An older peer card
 
-One older architecture can be built for the peer's kernels: sm_89 (Ada), beside an sm_120 main card, with the `-DPEER_ADA=ON` build
-flag (off by default to keep build times down). Without it, or for any other pre-Blackwell card, the card is refused at the start.
+One older architecture can be built for the peer's kernels: sm_89 (Ada) with the `-DPEER_ADA=ON` build flag, or sm_86 (Ampere)
+with `-DPEER_AMPERE=ON`, beside an sm_120 main card (both off by default to keep build times down). Without them, or for any
+other pre-Blackwell card, the card is refused at the start.
 What such a peer does:
 
 - It holds experts and computes their rows in every decode window with the standard-CUDA kernels (Q8_1/Q2_0 and the GGUF i-quant

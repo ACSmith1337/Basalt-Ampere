@@ -193,6 +193,10 @@ int main() {
         two.mode = GpuMode::Peer;
         CHECK_STR(check_gpu_modes(two, "Hy4-flash", hy4, ada), "gpu-mode peer: GPU 1 (RTX 4060 Ti) is sm_89; Hy4-flash runs peer on sm_120 cards");
         CHECK_STR(check_gpu_modes(two, "Qwen3.8-Flash-Next", GpuModes{4, 8, 0, true}, ada), "");
+        // the same with an sm_86 (Ampere) peer card
+        const std::vector<GpuCard> amp = {card(0, "RTX 5090", 12, 0, 1792, 32), card(1, "RTX 3080", 8, 6, 1408, 10)};
+        CHECK_STR(check_gpu_modes(two, "Hy4-flash", hy4, amp), "gpu-mode peer: GPU 1 (RTX 3080) is sm_86; Hy4-flash runs peer on sm_120 cards");
+        CHECK_STR(check_gpu_modes(two, "Qwen3.8-Flash-Next", GpuModes{4, 8, 0, true}, amp), "");
     }
     // The same cards with the slower one first.
     {
@@ -205,14 +209,25 @@ int main() {
     {
         const std::vector<GpuCard> v = {card(0, "RTX 5070 Ti", 12, 0, 896, 16), card(1, "RTX 3090", 8, 6, 936, 24),
                                         card(2, "RTX 5090", 12, 0, 1792, 32), card(3, "RTX 5060 Ti", 12, 0, 448, 16)};
-        CHECK_STR(pick("all", v, "peer").error, "gpu-mode peer: GPU 1 (RTX 3090) is sm_86; peer runs on sm_120 cards");
+#if defined(BASALT_PEER_AMPERE)
+        // a -DPEER_AMPERE=ON build runs the sm_86 card as a peer: all takes it
+        CHECK_STR(pick("all", v, "peer").error, "");
+        CHECK_STR(cards(pick("all", v, "peer")), "0,1,2,3");
+#else
+        CHECK_STR(pick("all", v, "peer").error, "gpu-mode peer: GPU 1 (RTX 3090) is sm_86; peer takes sm_86 in a -DPEER_AMPERE=ON build");
+#endif
         CHECK_STR(pick("0,2,3", v, "peer").error, "");
         CHECK_STR(cards(pick("3,2,0", v, "split")), "3,2,0");
-        CHECK_STR(pick("0,1", v, "split").error, "gpu-mode split: GPU 1 (RTX 3090) is sm_86; split and tensor run on sm_120 cards");
-        CHECK_STR(pick("0,1", v, "tensor").error, "gpu-mode tensor: GPU 1 (RTX 3090) is sm_86; split and tensor run on sm_120 cards");
+        CHECK_STR(pick("0,1", v, "split").error, "gpu-mode split: GPU 1 (RTX 3090) is sm_86; split and tensor run on sm_120 cards (peer takes sm_86 in a -DPEER_AMPERE=ON build)");
+        CHECK_STR(pick("0,1", v, "tensor").error, "gpu-mode tensor: GPU 1 (RTX 3090) is sm_86; split and tensor run on sm_120 cards (peer takes sm_86 in a -DPEER_AMPERE=ON build)");
         GpuChoice c = pick("", v);
         CHECK_STR(cards(c), "0");
+#if defined(BASALT_PEER_AMPERE)
+        // the sm_86 card is a usable peer now, so the idle-card warning names it too
+        CHECK_STR(c.warning, "GPU 1 (RTX 3090), GPU 2 (RTX 5090), GPU 3 (RTX 5060 Ti) unused; to use more cards set gpu (0,1 or all) and gpu-mode");
+#else
         CHECK_STR(c.warning, "GPU 2 (RTX 5090), GPU 3 (RTX 5060 Ti) unused; to use more cards set gpu (0,1 or all) and gpu-mode");
+#endif
         CHECK_STR(pick("1", v).error, "gpu 1: GPU 1 (RTX 3090) is sm_86; the main card must be sm_120");
         CHECK_STR(pick("1,0", v, "peer").error, "gpu 1,0: GPU 1 (RTX 3090) is sm_86; the main card must be sm_120");
     }
@@ -232,6 +247,20 @@ int main() {
 #else
         CHECK_STR(pick("0,1", v, "peer").error, "gpu-mode peer: GPU 1 (RTX 4060 Ti) is sm_89; peer takes sm_89 in a -DPEER_ADA=ON build");
         CHECK_STR(pick("all", v, "peer").error, "gpu-mode peer: GPU 1 (RTX 4060 Ti) is sm_89; peer takes sm_89 in a -DPEER_ADA=ON build");
+#endif
+    }
+    // An Ampere (sm_86) card: never the main card; a peer only in a -DPEER_AMPERE=ON build; never in split or tensor
+    {
+        const std::vector<GpuCard> v = {card(0, "RTX 5080", 12, 0, 960, 16), card(1, "RTX 3080", 8, 6, 1408, 10)};
+        CHECK_STR(pick("1,0", v, "peer").error, "gpu 1,0: GPU 1 (RTX 3080) is sm_86; the main card must be sm_120");
+        CHECK_STR(pick("1", v).error, "gpu 1: GPU 1 (RTX 3080) is sm_86; the main card must be sm_120");
+        CHECK_STR(pick("0,1", v, "split").error,
+                  "gpu-mode split: GPU 1 (RTX 3080) is sm_86; split and tensor run on sm_120 cards (peer takes sm_86 in a -DPEER_AMPERE=ON build)");
+#if defined(BASALT_PEER_AMPERE)
+        CHECK_STR(cards(pick("0,1", v, "peer")), "0,1");
+        CHECK_STR(cards(pick("all", v, "peer")), "0,1");
+#else
+        CHECK_STR(pick("0,1", v, "peer").error, "gpu-mode peer: GPU 1 (RTX 3080) is sm_86; peer takes sm_86 in a -DPEER_AMPERE=ON build");
 #endif
     }
     // A laptop's own card beside a desktop card in an enclosure: the order is the user's, and unset is GPU 0 alone.
