@@ -25,9 +25,10 @@ option(BUILD_TESTING "Build the tests and parity programs" OFF)
 option(BASALT_BUILD_BENCH "Build microbenchmark executables when BUILD_TESTING is ON" OFF)
 # Covers the project's own C++ and CUDA sources only; off by default so a newer compiler's new warning cannot break a user build.
 option(WERROR "Treat compiler warnings as errors" OFF)
-# Optional peer architectures: building the peer-tier kernels for sm_89 (Ada) in addition to sm_120
-# allows a non-Blackwell card to serve as the expert tier, but adds build time.
+# Optional peer architectures: building the peer-tier kernels for sm_89 (Ada) or sm_86 (Ampere) in addition
+# to sm_120 allows a non-Blackwell card to serve as the expert tier, but adds build time.
 option(PEER_ADA "Compile peer kernels for sm_89 (Ada) in addition to sm_120" OFF)
+option(PEER_AMPERE "Compile peer kernels for sm_86 (Ampere) in addition to sm_120" OFF)
 option(BASALT_NVTX "NVTX ranges and marks in domain basalt (header-only, no cost without a tool attached)" ON)
 # The define and the include stay global on purpose: trace.hpp's inline Scope/mark must compile the same in every
 # translation unit. A CUDA toolkit installed without its nvtx3 headers builds with NVTX off.
@@ -67,8 +68,8 @@ endfunction()
 # explicitly for the host-side programs that call the runtime themselves
 find_package(CUDAToolkit REQUIRED)
 # Main kernels (NVFP4 tensor cores, TMA, Blackwell instructions) compile for sm_120 only.
-# When PEER_ADA is enabled, peer kernels (Q8_1/Q2_0 expert rows, standard CUDA) additionally compile
-# for sm_89 (Ada) so a non-Blackwell card can serve as the expert tier.
+# When PEER_ADA / PEER_AMPERE is enabled, peer kernels (Q8_1/Q2_0 expert rows, standard CUDA) additionally compile
+# for sm_89 (Ada) / sm_86 (Ampere) so a non-Blackwell card can serve as the expert tier.
 # cmake/target_arch.cmake has checked CMAKE_CUDA_ARCHITECTURES: one capability, 12.0 or 12.1 (BASALT_CUDA_CC).
 if(CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 13.0)
   message(FATAL_ERROR "CUDA ${CMAKE_CUDA_COMPILER_VERSION}: basalt needs CUDA 13.0 or newer")
@@ -803,10 +804,22 @@ basalt_embed_manifest(basalt-load)
 endif()
 
 # Peer-tier compilation: the expert-window decode kernels, the peer prefill mmq/iota kernels and the
-# small utility kernels that run on the peer card additionally compile for sm_89 (Ada), so a non-Blackwell
-# card can serve as the expert tier. Must be set BEFORE the targets that compile these files are defined.
-if(PEER_ADA)
-  add_compile_definitions(BASALT_PEER_ADA=1)
+# small utility kernels that run on the peer card additionally compile for sm_89 (Ada) and/or sm_86 (Ampere),
+# so a non-Blackwell card can serve as the expert tier. Must be set BEFORE the targets that compile these files are defined.
+if(PEER_ADA OR PEER_AMPERE)
+  if(PEER_ADA)
+    add_compile_definitions(BASALT_PEER_ADA=1)
+  endif()
+  if(PEER_AMPERE)
+    add_compile_definitions(BASALT_PEER_AMPERE=1)
+  endif()
+  set(BASALT_PEER_GENCODE "")
+  if(PEER_ADA)
+    list(APPEND BASALT_PEER_GENCODE "--generate-code=arch=compute_89,code=sm_89")
+  endif()
+  if(PEER_AMPERE)
+    list(APPEND BASALT_PEER_GENCODE "--generate-code=arch=compute_86,code=sm_86")
+  endif()
   set_source_files_properties(
     src/models/qwen4exp/kernels/dec_moe.cu
     src/models/qwen4exp/kernels/dec_moe_peer_q0_m0.cu
@@ -844,7 +857,7 @@ if(PEER_ADA)
     src/kernels/cuda/elementwise.cu
     src/models/deepseek41/prefill_ffn.cu   # swiglu_split_clamped: the activation of DeepSeek's peer prompt share
     src/models/hy4flash/kernels/ops.cu     # swiglu_split_clamped: the activation of Hy4-flash's peer prompt share
-    PROPERTIES COMPILE_OPTIONS "--generate-code=arch=compute_89,code=sm_89")
+    PROPERTIES COMPILE_OPTIONS "${BASALT_PEER_GENCODE}")
 endif()
 
 # ---- kernels ----
@@ -921,11 +934,10 @@ set_source_files_properties(src/kernels/cuda/native_mmvq.cu src/kernels/cuda/nat
     src/models/qwen4exp/kernels/q80_proxy.cu
     src/models/qwen4exp/kernels/q80_vhead.cu
     PROPERTIES COMPILE_OPTIONS "--use_fast_math")
-if(PEER_ADA)
+if(PEER_ADA OR PEER_AMPERE)
   # the two-stage head's share of the vocabulary (q80p_vhead) runs on the peer, behind its window; appended, since the
   # line above sets this file's options
-  set_property(SOURCE src/models/qwen4exp/kernels/q80_vhead.cu APPEND PROPERTY COMPILE_OPTIONS
-               "--generate-code=arch=compute_89,code=sm_89")
+  set_property(SOURCE src/models/qwen4exp/kernels/q80_vhead.cu APPEND PROPERTY COMPILE_OPTIONS ${BASALT_PEER_GENCODE})
 endif()
 
 # ---- engine -----------------------------------------------------
@@ -2379,7 +2391,7 @@ endforeach()
 add_library(mmq STATIC ${_mmq_fast_srcs} src/prefill/mmq/quantize_swiglu.cu)
 target_include_directories(mmq PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(mmq PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda>)
-# appended: the PEER_ADA block above already set these files' options (the peer's sm_89 code)
+# appended: the peer-arch block above already set these files' options (the peer's sm_89/sm_86 code)
 set_property(SOURCE ${_mmq_fast_srcs} APPEND PROPERTY COMPILE_OPTIONS "--use_fast_math")
 # MSVC's COFF object holds 65536 sections; the instantiated MMQ formats exceed that in one TU without /bigobj.
 if(MSVC)
@@ -2496,10 +2508,9 @@ if(BUILD_TESTING)
   target_link_libraries(peer_share_parity PRIVATE peer_share core ggml_quants ${_gpu_runtime_target})
   basalt_gpu_test(NAME peer_share_parity COMMAND peer_share_parity)
   set_tests_properties(peer_share_parity PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
-  if(PEER_ADA)
-    # its SwiGLU runs on the second card, which may be the sm_89 peer
-    set_property(SOURCE tests/prefill/peer_share_parity.cu APPEND PROPERTY COMPILE_OPTIONS
-                 "--generate-code=arch=compute_89,code=sm_89")
+  if(PEER_ADA OR PEER_AMPERE)
+    # its SwiGLU runs on the second card, which may be the sm_89 or sm_86 peer
+    set_property(SOURCE tests/prefill/peer_share_parity.cu APPEND PROPERTY COMPILE_OPTIONS ${BASALT_PEER_GENCODE})
   endif()
   if(BASALT_MODEL_QWEN4EXP)
   add_executable(prefill_pinned_copy_test tests/models/qwen4exp/prefill/prefill_pinned_copy_test.cpp)

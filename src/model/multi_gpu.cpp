@@ -11,6 +11,14 @@ namespace basalt::model {
 
 namespace {
 
+// An sm_86 (Ampere) peer has no MMQ expert kernels (that path is sm_89+), so its expert rows run the standard
+// kernels at a fraction of a Blackwell card's rate. The default peer share is free VRAM, which hands a 10 GB
+// Ampere card a proportional slice it cannot compute at decode speed, and every decode window then waits on it
+// (measured: 78 t/s with the 3080 at its free-VRAM share vs 122 t/s on the Blackwell pair alone). Default its
+// expert-share weight to a quarter of its VRAM so it keeps a small, useful slice; an explicit --gpu-share is
+// always taken as written, so the operator can still hand it more.
+constexpr double kAmperePeerShareWeight = 0.25;
+
 std::vector<double> normalized(const std::vector<double>& w) {
     double sum = 0;
     bool known = !w.empty();
@@ -95,7 +103,12 @@ Shares shares_for(const GpuCards& c, ShareUse use) {
         return s;
     }
     std::vector<double> w;
-    for (const GpuCards::Card& k : c.cards) w.push_back(use == ShareUse::Stages ? k.info.mem_gbps : (double) k.free);
+    for (size_t i = 0; i < c.cards.size(); ++i) {
+        const GpuCards::Card& k = c.cards[i];
+        double v = use == ShareUse::Stages ? k.info.mem_gbps : (double) k.free;
+        if (use == ShareUse::Experts && i > 0 && k.info.cc_major == 8 && k.info.cc_minor == 6) v *= kAmperePeerShareWeight;
+        w.push_back(v);
+    }
     bool known = !w.empty();
     for (double v : w) known = known && v > 0;
     s.of = normalized(w);
