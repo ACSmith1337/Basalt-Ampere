@@ -173,6 +173,8 @@ bool keep_full_speed() {
 
 bool gpu_memory_pages() { return true; }
 
+bool sliced_host_registration() { return true; }   // the adapter's pin budget is known: slices are how it is used
+
 bool stderr_is_terminal() {
     if (!_isatty(_fileno(stderr))) return false;
     const HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
@@ -240,6 +242,9 @@ bool keep_full_speed() { return true; }   // the scheduler does not slow a proce
 
 // WSL2 reaches the GPU through the Windows driver, which pages
 bool gpu_memory_pages() { return host_os_name() == "WSL2"; }
+
+// the Windows host VMM caps the pool a mapped registration draws from, and the refusal is only found partway through
+bool sliced_host_registration() { return host_os_name() != "WSL2"; }
 
 bool stderr_is_terminal() { return isatty(STDERR_FILENO) != 0; }
 

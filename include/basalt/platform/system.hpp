@@ -37,6 +37,12 @@ bool keep_full_speed();
 /// the end succeeds and the work using it stalls, instead of failing the allocation.
 bool gpu_memory_pages();
 
+/// Whether a registration the driver refuses whole is worth retrying in slices, one blob at a time. True where the
+/// host publishes an OS-side pin budget the slices can fit under. False on WSL2, whose pinned memory is a host-VMM
+/// pool the driver also stages every later pageable copy from: cutting the range spends that pool on a partial pin,
+/// so the copy that follows is refused for good.
+bool sliced_host_registration();
+
 /// Puts the three standard streams in binary mode where the C runtime defaults them to text, which would turn each
 /// "\n" the serve protocol writes into "\r\n" and fold a "\r\n" in a request to "\n". For a process whose standard
 /// streams are pipes carrying bytes; a console wants its text mode. Nothing to do where text and binary are the same.
