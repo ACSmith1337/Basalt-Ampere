@@ -1,20 +1,28 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/basalt-lockup-dark.png"><img src="assets/basalt-lockup-light.png" alt="Basalt" width="480"></picture></p>
 
+# Basalt-Ampere
+
+A fork of [jesdga95/basalt](https://github.com/jesdga95/basalt), tracking upstream (currently v0.7.0) with three changes:
+
+- **Ampere (sm_86) peer cards**: configure with `-DPEER_AMPERE=ON` and an RTX 3080-class GPU can serve as the expert tier in `--gpu-mode peer` beside a Blackwell main card — the same role `-DPEER_ADA=ON` plays for sm_89. An Ampere card is never the main card and never a split/tensor card.
+- **Ampere peer expert share**: an sm_86 peer defaults to a quarter of its free-VRAM expert share — it lacks the sm_89+ MMQ path, so a VRAM-proportional slice stalls decode. An explicit `--gpu-share` is always honored. `src/model/multi_gpu.cpp`.
+- **WSL2 pinned-memory fallback**: upstream v0.7.0 fails to load on WSL2 (`copy to device 0: out of memory` after `placed ram ~39 GiB`) — the host VMM pins only ~16-17 GiB, and a refused whole-range registration must not be retried in slices when Linux reports no OS-side pin budget. `src/core/ram_load.cpp` + `src/platform/system.cpp`.
+
+A standard benchmark for every code change and card combination lives in `tools/stdbench/`.
+
+Everything else is upstream behavior; with both peer options off the build is byte-identical in logic.
+
+Build: upstream instructions plus `-DPEER_AMPERE=ON` (combinable with `-DPEER_ADA=ON`). Releases: [Releases](../../releases). Status: compiles warning-free in all four peer-option combinations; the GPU-selection and expert-share logic are unit-tested; CI builds the combined peer gencode.
+
+Fork issues go here; upstream ones go to [jesdga95/basalt](https://github.com/jesdga95/basalt).
+
+---
+
 Basalt is a local inference engine for large language models: **Qwen3.8-Flash-Next**, **DeepSeek-V4.1-Flash**, **Qwen3.8-27B**, **Qwen3.6-35B-A3B**, **Hy4-flash**, **Inkling 2 Mini**, **ERNIE-5.5-Flash**, **Gemma 4** and **GLM-5.3-Flash**. It runs
 on an NVIDIA Blackwell GPU (sm_120) on Linux and Windows x64, and on the DGX Spark (GB10, Arm64), with what does not fit in VRAM
 (the experts of a mixture-of-experts model) in system RAM, and optionally on more GPUs. The server speaks the OpenAI and Anthropic APIs. Website: [basalt.jgulfo.com](https://basalt.jgulfo.com).
 
 <p align="center"><img src="docs/img/frontend.gif" alt="The Basalt web UI while a reply streams" width="720"></p>
-
-**Help wanted:** spare Blackwell compute for testing? See [Contributing](CONTRIBUTING.md#other-ways-to-help).
-
-Questions, help or just hanging out: join the [Discord](https://discord.gg/HMakYWw9G6).
-
-<p align="center">
-  <a href="https://github.com/sponsors/jesdga95"><img src="assets/donate/github.svg" height="44" alt="Sponsor on GitHub"></a>
-  <a href="https://ko-fi.com/jesdga"><img src="assets/donate/kofi.svg" height="44" alt="Support on Ko-fi"></a>
-  <a href="https://paypal.me/jesdga"><img src="assets/donate/paypal.svg" height="44" alt="Donate on PayPal"></a>
-</p>
 
 ## Requirements
 
@@ -27,17 +35,19 @@ Questions, help or just hanging out: join the [Discord](https://discord.gg/HMakY
 
 ## Quick start
 
-Prebuilt Linux (x64 and Arm64) and Windows archives are attached to each [release](https://github.com/jesdga95/basalt/releases) ([what they need](docs/platforms.md#release-archives)); otherwise build from source:
+Prebuilt Linux (x64 and Arm64) and Windows archives are attached to each [release](../../releases) — the x64 archives are built with `PEER_AMPERE`; otherwise build from source:
 
 ```sh
-git clone https://github.com/jesdga95/basalt && cd basalt
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS=all
+git clone https://github.com/ACSmith1337/Basalt-Ampere && cd Basalt-Ampere
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS=all -DPEER_AMPERE=ON
 cmake --build build -j                  # bin/basalt, bin/basalt-bench, bin/basalt-probe, bin/basalt-vision
                                         # Windows: add -G Ninja to the first line, from an x64 VS 2022 prompt ([platforms](docs/platforms.md#building-on-windows))
                                         # -DBASALT_MODELS is required: all, or the ids of the models you want, such as -DBASALT_MODELS=qwen4exp ([building](docs/building.md#building-only-some-models))
 pip install -r requirements.txt
 hf download jesdga/Qwen3.8-Flash-Next-Basalt Qwen3.8-FN-NVFP4-DQ6_K.basalt --local-dir models
 ```
+
+`-DPEER_AMPERE=ON` is the fork's addition: it compiles the peer kernels for sm_86, so an RTX 3080-class GPU can be the expert tier beside a Blackwell main card. Leave it off for a plain upstream build.
 
 Put the settings in `basalt_config.json`:
 
@@ -54,7 +64,7 @@ Put the settings in `basalt_config.json`:
 bin/basalt serve --config basalt_config.json
 ```
 
-The server listens on 127.0.0.1. Every setting: [configuration](docs/configuration/index.md). More examples:
+With an Ampere peer, put the Blackwell (sm_120) card first in `gpu` and the sm_86 card after it. The server listens on 127.0.0.1. Every setting: [configuration](docs/configuration/index.md). More examples:
 [example configurations](docs/configuration/examples.md).
 
 ## Models
@@ -104,8 +114,7 @@ How a request names a video, and the limits: [video](docs/running.md#video).
   [Unsloth](https://huggingface.co/unsloth)'s GGUFs; [NVIDIA](https://huggingface.co/nvidia)'s NVFP4 checkpoints;
   [QUASAR-QAT](https://huggingface.co/QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4)'s NVFP4 27B (Apache-2.0); [z-lab](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2)'s DFlash 2 drafter.
 
-Thank you to everyone who has [contributed](https://github.com/jesdga95/basalt/graphs/contributors) or
-[sponsored](https://github.com/sponsors/jesdga95) the project.
+Thank you to everyone who has [contributed](https://github.com/jesdga95/basalt/graphs/contributors) to the project.
 
 ## License
 
