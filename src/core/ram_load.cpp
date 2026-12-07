@@ -4,6 +4,7 @@
 #include "basalt/log.hpp"
 #include "basalt/platform/file.hpp"
 #include "basalt/platform/memory.hpp"
+#include "basalt/platform/system.hpp"
 
 #include <cuda_runtime.h>
 #include <cuda.h>
@@ -163,6 +164,7 @@ RamPin pin_ram_bounded(void* base, uint64_t bytes, uint64_t lock_bytes, const st
         p.refused = "over the pin budget";
     }
     const unsigned flags = cudaHostRegisterPortable | (mapped ? cudaHostRegisterMapped : 0u);
+    bool mapping_refused = false;   // a refused device alias: this host keeps less pinned than it registers
     const auto register_range = [&](uint64_t off, uint64_t n, const uint8_t*& alias) {
         void* at = (uint8_t*) base + off;
         const char* operation = "cudaHostRegister";
@@ -173,7 +175,10 @@ RamPin pin_ram_bounded(void* base, uint64_t bytes, uint64_t lock_bytes, const st
             e = cudaHostGetDevicePointer(&d, at, 0);
             if (e == cudaSuccess && d == nullptr) e = cudaErrorInvalidValue;
             if (e == cudaSuccess) alias = (const uint8_t*) d;
-            else (void) cudaHostUnregister(at);
+            else {
+                (void) cudaHostUnregister(at);
+                mapping_refused = true;
+            }
         }
         if (e == cudaSuccess) return true;
         p.refused = cudaGetErrorString(e);
@@ -187,7 +192,10 @@ RamPin pin_ram_bounded(void* base, uint64_t bytes, uint64_t lock_bytes, const st
     if (bytes && !p.capped && register_range(0, bytes, alias)) {
         p.registered_bytes = bytes;
         if (device) *device = alias;
-    } else if (bytes && bounds.size() >= 2) {
+    } else if (bytes && bounds.size() >= 2 && platform::sliced_host_registration()) {
+        // a refused whole range is cut only where an OS-side budget says how much the slices may take: slicing a host
+        // that reports none spends an unknown pool until it refuses, which on WSL2 also fails the copies that follow
+        mapping_refused = false;   // judge only the pass that keeps the pages: the slice pass
         p.sliced = true;
         const uint64_t page = platform::system_page_size();
         for (size_t i = 0; i + 1 < bounds.size(); ++i) {
@@ -203,6 +211,22 @@ RamPin pin_ram_bounded(void* base, uint64_t bytes, uint64_t lock_bytes, const st
         }
         if (device && !p.slice_devices.empty()) *device = p.slice_devices.front();
         if (p.registered_bytes == bytes) p.refused.clear();
+    }
+    // A host that runs out of pinned memory partway through a mapped registration cannot keep the ranges it
+    // registered before the refusal either: those pages claim the pool that every later copy from pageable
+    // memory borrows its driver staging from, so keeping them turns a degraded load into a failed one (WSL2
+    // caps all pinned host memory near 16 GiB and refuses the alias there, and the start's pass then dies
+    // with "copy to device: out of memory"). As the whole-range path in pin_ram does when the alias is
+    // refused, keep none: the caller's pageable fallback then matches a host that refused the registration.
+    if (device && mapping_refused && p.registered_bytes != 0) {
+        basalt::log::warn("RAM registration", "keeping none: unregistering %llu MiB in %zu ranges after the alias was refused",
+                          (unsigned long long) (p.registered_bytes >> 20), p.slice_starts.size());
+        for (uint64_t off : p.slice_starts) (void) cudaHostUnregister((uint8_t*) base + off);
+        p.slice_starts.clear();
+        p.slice_devices.clear();
+        p.slices = 0;
+        p.registered_bytes = 0;
+        *device = nullptr;
     }
     if (!bytes) p.refused = "over the pin budget";
     if (p.registered_bytes < lock_bytes) {
