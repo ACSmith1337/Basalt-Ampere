@@ -112,6 +112,20 @@ int main() {
         const std::vector<double> p = peer_shares(c, ShareUse::Experts);
         CHECK(p.size() == 2 && near(p[0], 0.25) && near(p[1], 0.75));
     }
+    // an sm_86 (Ampere) peer defaults to a quarter of its free-VRAM expert weight: it cannot keep up at decode
+    {
+        GpuCards c = two(GpuMode::Peer, 30 * GiB, 10 * GiB);
+        c.cards.push_back(c.cards[1]);
+        c.cards[2].free = 10 * GiB;
+        c.cards[2].info.cc_major = 8;
+        c.cards[2].info.cc_minor = 6;
+        c.cards[2].info.name = "RTX 3080";
+        const std::vector<double> p = peer_shares(c, ShareUse::Experts);
+        CHECK(p.size() == 2 && near(p[0], 0.8) && near(p[1], 0.2));  // 10 GiB vs a quarter of 10 GiB
+        c.given = {1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0};           // an explicit share is never rewritten
+        const Shares e = shares_for(c, ShareUse::Experts);
+        CHECK(e.from == "gpu-share" && near(e.of[2], 1.0 / 3.0));
+    }
 
     // ---- split: 48 even layers of 0.5 GiB, 2 GiB fixed on the main card and 1 GiB on the second
     SplitSpec spec;
