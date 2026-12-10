@@ -50,7 +50,7 @@ gpu 1,0: GPU 1 (RTX 4060 Ti) is sm_89; the main card must be sm_120
 ```
 
 - The main card must be sm_120. Split and tensor need every card sm_120. Peer also takes an sm_89 card in a `-DPEER_ADA=ON` build
-  or an sm_86 card in a `-DPEER_AMPERE=ON` build, and only for a model whose `GpuModes::peer_ada` is true (its peer kernels are among those the build compiles
+  or an sm_86/sm_80 card in a `-DPEER_AMPERE=ON` build, and only for a model whose `GpuModes::peer_ada` is true (its peer kernels are among those the build compiles
   for the older architecture — the flag predates the Ampere build and covers both).
 - The `--vision` sidecar may be an older card too, in a build whose encoder is compiled for it: like the peer, it runs no model
   layers, so the main card and every split and tensor card stay sm_120.

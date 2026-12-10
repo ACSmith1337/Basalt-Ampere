@@ -15,7 +15,7 @@ in `basalt` itself, in `basalt-bench` and in `basalt-probe`. The server also sup
 - Cards are numbered as `nvidia-smi` numbers them. The first card listed is the main card; `all` is every visible card in order, so
   GPU 0 is the main card. When `CUDA_VISIBLE_DEVICES` is set, the numbers count within its list.
 - The main card must be Blackwell (sm_120). A later card must be sm_120 too, except a peer card of sm_89 (Ada) in a build with
-  `-DPEER_ADA=ON` or sm_86 (Ampere) in a build with `-DPEER_AMPERE=ON` ([older peer card](#an-older-peer-card)).
+  `-DPEER_ADA=ON` or an sm_86/sm_80 (Ampere) card in a build with `-DPEER_AMPERE=ON` ([older peer card](#an-older-peer-card)).
 - A number past the visible cards or a card listed twice stops the start with an error.
 - **Idle cards:** with `gpu` unset and more cards visible, every model warns once at start (`GPU 1 (RTX 5060 Ti) unused; to use
   more cards set gpu (0,1 or all) and gpu-mode`), in the CLI, the server and the bench. It is a warning, not an error. Naming a
@@ -167,9 +167,11 @@ and the expert tiers across both cards.
 
 ## An older peer card
 
-Two older architectures can be built for the peer's kernels: sm_89 (Ada) with the `-DPEER_ADA=ON` build flag, or sm_86 (Ampere)
-with `-DPEER_AMPERE=ON`, beside an sm_120 main card (both off by default to keep build times down). Without them, or for any
-other pre-Blackwell card, the card is refused at the start.
+Two older architectures can be built for the peer's kernels: sm_89 (Ada) with the `-DPEER_ADA=ON` build flag, or
+sm_86 (RTX 30xx) and sm_80 (A100/A30), both Ampere, with `-DPEER_AMPERE=ON`, beside an sm_120 main card (both flags off
+by default to keep build times down). An Ampere peer has no FP8 tensor cores and no MMQ path, so its expert rows run the
+integer kernels and it defaults to a quarter of its free-VRAM expert share (an explicit `gpu-share` is always honored).
+Without the flags, or for any other pre-Blackwell card, the card is refused at the start.
 What such a peer does:
 
 - It holds experts and computes their rows with the standard-CUDA kernels (Q8_1/Q2_0, NVFP4 and the GGUF i-quant rows, dp4a
@@ -183,7 +185,7 @@ What such a peer does:
   experts on the FP4 tensor cores, so beside it the peer's share binds a chunk sooner: Flash-Next's peer takes NVFP4 chunks up to
   767 rows (RTX 5090 with an RTX 4080 peer: x1.36 at 512 rows; with 2,559 rows the share was x0.85 at 1,000 rows and x0.69 at 2,048).
 - Flash-Next's two-stage verify head gives the peer its share of the vocabulary (`q80p_vhead`), as on an sm_120 peer.
-- Flash-Next, GLM-5.3-Flash, DeepSeek and Hy4-flash take an sm_89 or sm_86 peer, whichever the build compiled (DeepSeek and Hy4-flash stage their prompt-share
+- Flash-Next, GLM-5.3-Flash, DeepSeek and Hy4-flash take an sm_89 or sm_86/sm_80 peer, whichever the build compiled (DeepSeek and Hy4-flash stage their prompt-share
   activation there too); the 27B and Inkling refuse the card (`gpu-mode peer: GPU 1 (RTX 4060 Ti) is sm_89; Qwen3.8-27B runs peer on sm_120 cards`).
   Split and tensor need sm_120 cards
   (`gpu-mode split: GPU 1 (RTX 4060 Ti) is sm_89; split and tensor run on sm_120 cards`).

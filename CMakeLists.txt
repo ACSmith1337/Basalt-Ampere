@@ -31,7 +31,7 @@ option(WERROR "Treat compiler warnings as errors" OFF)
 # Optional peer architectures: building the peer-tier kernels for sm_89 (Ada) or sm_86 (Ampere) in addition
 # to sm_120 allows a non-Blackwell card to serve as the expert tier, but adds build time.
 option(PEER_ADA "Compile peer kernels for sm_89 (Ada) in addition to sm_120" OFF)
-option(PEER_AMPERE "Compile peer kernels for sm_86 (Ampere) in addition to sm_120" OFF)
+option(PEER_AMPERE "Compile peer kernels for sm_86/sm_80 (Ampere) in addition to sm_120" OFF)
 option(BASALT_NVTX "NVTX ranges and marks in domain basalt (header-only, no cost without a tool attached)" ON)
 # The define and the include stay global on purpose: trace.hpp's inline Scope/mark must compile the same in every
 # translation unit. A CUDA toolkit installed without its nvtx3 headers builds with NVTX off.
@@ -882,7 +882,7 @@ basalt_embed_manifest(basalt-load)
 endif()
 
 # Peer-tier compilation: the expert-window decode kernels, the peer prefill mmq/iota kernels and the
-# small utility kernels that run on the peer card additionally compile for sm_89 (Ada) and/or sm_86 (Ampere),
+# small utility kernels that run on the peer card additionally compile for sm_89 (Ada) and/or sm_86/sm_80 (Ampere),
 # so a non-Blackwell card can serve as the expert tier. Must be set BEFORE the targets that compile these files are defined.
 if(PEER_ADA OR PEER_AMPERE)
   if(PEER_ADA)
@@ -896,7 +896,10 @@ if(PEER_ADA OR PEER_AMPERE)
     list(APPEND BASALT_PEER_GENCODE "--generate-code=arch=compute_89,code=sm_89")
   endif()
   if(PEER_AMPERE)
-    list(APPEND BASALT_PEER_GENCODE "--generate-code=arch=compute_86,code=sm_86")
+    # sm_80 (A100/A30) carries the same s8 mma/ldmatrix as sm_89 and its own 16384-byte optin smem, so the peer
+    # kernels run unmodified; unlike sm_89 it has no MMQ path, so a Q2_0 row served by an sm_80 peer falls back to
+    # the Q8_1 path and reads more PCIe. sm_87 (Jetson Orin) is deliberately excluded: a car module is not a peer card.
+    list(APPEND BASALT_PEER_GENCODE "--generate-code=arch=compute_86,code=sm_86" "--generate-code=arch=compute_80,code=sm_80")
   endif()
   set_source_files_properties(
     src/models/qwen4exp/kernels/dec_moe.cu
@@ -1022,9 +1025,23 @@ set_source_files_properties(src/kernels/cuda/native_mmvq.cu
     src/models/qwen4exp/kernels/q80_vhead.cu
     PROPERTIES COMPILE_OPTIONS "--use_fast_math")
 if(PEER_ADA OR PEER_AMPERE)
-  # the two-stage head's share of the vocabulary (q80p_vhead) runs on the peer, behind its window; appended, since the
-  # line above sets this file's options
-  set_property(SOURCE src/models/qwen4exp/kernels/q80_vhead.cu APPEND PROPERTY COMPILE_OPTIONS ${BASALT_PEER_GENCODE})
+  # The peer's share of the LM head is computed on the peer at runtime: q80_vhead/q5k_head take their rows of the
+  # vocabulary in the head split, cvec replicates the control vector's tables onto the peer, and native_mmvq answers
+  # head and down rows on any card whose arch is built. They are absent from the peer-kernel list above, which carries
+  # only the expert-tier kernels; without the peer gencode here their cubins are missing on an older-arch peer and the
+  # first head split dies with 'no kernel image is available for execution on the device' -- the launch site cannot
+  # guard it, because the arch check passed at selection: an sm_89 native build serving an sm_86 peer compiles these
+  # TUs for sm_89 only. Appended, since the line above sets this file's options. (The head kernel files moved from
+  # src/kernels/cuda/ to src/models/qwen4exp/kernels/ in v0.7.2 -- the same trap, new directory: any head kernel file
+  # added there needs its own APPEND line, and must not join the expert list, which would force an sm_80 build of the
+  # whole expert set.)
+  foreach(basalt_head_peer_src
+      src/models/qwen4exp/kernels/q5k_head.cu
+      src/models/qwen4exp/kernels/q80_vhead.cu
+      src/models/qwen4exp/kernels/cvec.cu
+      src/kernels/cuda/native_mmvq.cu)
+    set_property(SOURCE "${basalt_head_peer_src}" APPEND PROPERTY COMPILE_OPTIONS ${BASALT_PEER_GENCODE})
+  endforeach()
 endif()
 
 # ---- engine -----------------------------------------------------

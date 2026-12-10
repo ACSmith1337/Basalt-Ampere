@@ -5,7 +5,7 @@
 A fork of [jesdga95/basalt](https://github.com/jesdga95/basalt), tracking upstream (currently v0.7.2) with three changes:
 
 - **Ampere (sm_86 / sm_80) peer cards**: configure with `-DPEER_AMPERE=ON` and an RTX 3080-class (sm_86) or A100/A30 (sm_80) GPU can serve as the expert tier in `--gpu-mode peer` beside a Blackwell main card — the same role `-DPEER_ADA=ON` plays for sm_89. An Ampere card is never the main card and never a split/tensor card, and it takes no prompt layers: an older peer reads experts, never a prompt's layers. This follows upstream pull request [#442](https://github.com/jesdga95/basalt/pull/442), validated by that thread's testers.
-- **Ampere peer expert share**: an sm_86 peer defaults to a quarter of its free-VRAM expert share — it lacks the sm_89+ MMQ path, so a VRAM-proportional slice stalls decode. An explicit `--gpu-share` is always honored. `src/model/multi_gpu.cpp`.
+- **Ampere peer expert share**: an sm_86 or sm_80 peer defaults to a quarter of its free-VRAM expert share — it lacks the sm_89+ MMQ path, so a VRAM-proportional slice stalls decode. An explicit `--gpu-share` is always honored. `src/model/multi_gpu.cpp`.
 - **WSL2 pinned-memory fallback**: upstream v0.7.0 fails to load on WSL2 (`copy to device 0: out of memory` after `placed ram ~39 GiB`) — the host VMM pins only ~16-17 GiB, and a refused whole-range registration must not be retried in slices when Linux reports no OS-side pin budget. `src/core/ram_load.cpp` + `src/platform/system.cpp`.
 
 A standard benchmark for every code change and card combination lives in `tools/stdbench/`.

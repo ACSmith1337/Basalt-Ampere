@@ -126,6 +126,27 @@ int main() {
         const Shares e = shares_for(c, ShareUse::Experts);
         CHECK(e.from == "gpu-share" && near(e.of[2], 1.0 / 3.0));
     }
+    // an sm_80 (A100) peer takes the same quarter weight: no MMQ path there either
+    {
+        GpuCards c = two(GpuMode::Peer, 30 * GiB, 10 * GiB);
+        c.cards.push_back(c.cards[1]);
+        c.cards[2].free = 10 * GiB;
+        c.cards[2].info.cc_major = 8;
+        c.cards[2].info.cc_minor = 0;
+        c.cards[2].info.name = "A100 80GB";
+        const std::vector<double> p = peer_shares(c, ShareUse::Experts);
+        CHECK(p.size() == 2 && near(p[0], 0.8) && near(p[1], 0.2));
+    }
+    // an sm_87 (Orin) card is not a peer arch: full weight (selection refuses it long before shares are sized)
+    {
+        GpuCards c = two(GpuMode::Peer, 30 * GiB, 10 * GiB);
+        c.cards.push_back(c.cards[1]);
+        c.cards[2].free = 10 * GiB;
+        c.cards[2].info.cc_major = 8;
+        c.cards[2].info.cc_minor = 7;
+        const std::vector<double> p = peer_shares(c, ShareUse::Experts);
+        CHECK(p.size() == 2 && near(p[0], 0.5) && near(p[1], 0.5));
+    }
 
     // ---- split: 48 even layers of 0.5 GiB, 2 GiB fixed on the main card and 1 GiB on the second
     SplitSpec spec;

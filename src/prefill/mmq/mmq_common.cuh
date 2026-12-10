@@ -27,11 +27,11 @@
 
 #if defined(__CUDA_ARCH__)
 #  if defined(BASALT_PEER_AMPERE)
-#    if __CUDA_ARCH__ < 860
+#    if __CUDA_ARCH__ < 800
 #      if defined(BASALT_PEER_ADA)
-#error "the MMQ kernels are built for compute capability 8.6 (an Ampere peer), 8.9 (an Ada peer) and 12.0 only"
+#error "the MMQ kernels are built for compute capability 8.0 (an Ampere peer), 8.9 (an Ada peer) and 12.0 only"
 #      else
-#error "the MMQ kernels are built for compute capability 8.6 (an Ampere peer) and 12.0 only"
+#error "the MMQ kernels are built for compute capability 8.0 (an Ampere peer) and 12.0 only"
 #      endif
 #    endif
 #  elif __CUDA_ARCH__ < 890

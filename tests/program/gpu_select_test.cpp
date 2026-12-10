@@ -237,6 +237,26 @@ int main() {
         CHECK_STR(pick("1", v).error, "gpu 1: GPU 1 (RTX 3090) is sm_86; the main card must be " + kOurs);
         CHECK_STR(pick("1,0", v, "peer").error, "gpu 1,0: GPU 1 (RTX 3090) is sm_86; the main card must be " + kOurs);
     }
+    // An A100 (sm_80) card: Ampere's datacenter sibling — the same peer rules as sm_86, from the same build option.
+    {
+        const std::vector<GpuCard> v = {card(0, "RTX 5080", 12, kOursMinor, 960, 16), card(1, "A100 80GB", 8, 0, 3200, 20)};
+        CHECK_STR(pick("1,0", v, "peer").error, "gpu 1,0: GPU 1 (A100 80GB) is sm_80; the main card must be " + kOurs);
+        CHECK_STR(pick("1", v).error, "gpu 1: GPU 1 (A100 80GB) is sm_80; the main card must be " + kOurs);
+        CHECK_STR(pick("0,1", v, "split").error,
+                  "gpu-mode split: GPU 1 (A100 80GB) is sm_80; split and tensor run on " + kOurs + " cards (peer takes sm_80 in a -DPEER_AMPERE=ON build)");
+#if defined(BASALT_PEER_AMPERE)
+        CHECK_STR(cards(pick("0,1", v, "peer")), "0,1");
+        CHECK_STR(cards(pick("all", v, "peer")), "0,1");
+#else
+        CHECK_STR(pick("0,1", v, "peer").error, "gpu-mode peer: GPU 1 (A100 80GB) is sm_80; peer takes sm_80 in a -DPEER_AMPERE=ON build");
+        CHECK_STR(pick("all", v, "peer").error, "gpu-mode peer: GPU 1 (A100 80GB) is sm_80; peer takes sm_80 in a -DPEER_AMPERE=ON build");
+#endif
+    }
+    // An Orin (sm_87) module: Ampere in name only — no peer build compiles for it, in any option combination.
+    {
+        const std::vector<GpuCard> v = {card(0, "RTX 5080", 12, kOursMinor, 960, 16), card(1, "Orin AGX", 8, 7, 3200, 14)};
+        CHECK_STR(pick("0,1", v, "peer").error, "gpu-mode peer: GPU 1 (Orin AGX) is sm_87; peer runs on " + kOurs + " cards");
+    }
     // An Ada (sm_89) card: never the main card; a peer only in a -DPEER_ADA=ON build; never in split or tensor
     {
         const std::vector<GpuCard> v = {card(0, "RTX 5080", 12, kOursMinor, 960, 16), card(1, "RTX 4060 Ti", 8, 9, 288, 16)};
