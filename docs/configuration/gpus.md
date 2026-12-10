@@ -169,8 +169,9 @@ and the expert tiers across both cards.
 
 Two older architectures can be built for the peer's kernels: sm_89 (Ada) with the `-DPEER_ADA=ON` build flag, or
 sm_86 (RTX 30xx) and sm_80 (A100/A30), both Ampere, with `-DPEER_AMPERE=ON`, beside an sm_120 main card (both flags off
-by default to keep build times down). An Ampere peer has no FP8 tensor cores and no MMQ path, so its expert rows run the
-integer kernels and it defaults to a quarter of its free-VRAM expert share (an explicit `gpu-share` is always honored).
+by default to keep build times down). An Ampere peer has no FP8 tensor cores — it reads experts through the integer
+row kernels, slower per byte — and it defaults to a quarter of its free-VRAM expert share (an explicit `gpu-share` is
+always honored).
 Without the flags, or for any other pre-Blackwell card, the card is refused at the start.
 What such a peer does:
 

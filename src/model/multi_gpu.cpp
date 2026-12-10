@@ -11,8 +11,8 @@ namespace basalt::model {
 
 namespace {
 
-// An sm_86 or sm_80 (Ampere) peer has no MMQ expert kernels (that path is sm_89+), so its expert rows run the
-// standard kernels at a fraction of a Blackwell card's rate. The default peer share is free VRAM, which hands a
+// An sm_86 or sm_80 (Ampere) peer has no FP8 tensor cores, so it reads expert rows through the integer row
+// kernels, at a fraction of a Blackwell card's rate per byte. The default peer share is free VRAM, which hands a
 // 10 GB Ampere card a proportional slice it cannot compute at decode speed, and every decode window then waits on it
 // (measured: 78 t/s with the 3080 at its free-VRAM share vs 122 t/s on the Blackwell pair alone). Default its
 // expert-share weight to a quarter of its VRAM so it keeps a small, useful slice; an explicit --gpu-share is

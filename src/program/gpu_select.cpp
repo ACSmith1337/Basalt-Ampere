@@ -196,7 +196,7 @@ std::string peer_old_arch_hint(const GpuCard& c) {
     if (c.cc_major != 8) return {};
     if (c.cc_minor == 9) return "sm_89 in a -DPEER_ADA=ON build";
     if (c.cc_minor == 6) return "sm_86 in a -DPEER_AMPERE=ON build";
-    if (c.cc_minor == 0) return "sm_80 in a -DPEER_AMPERE=ON build";   // A100/A30: no MMQ path, so it serves Q8_1 expert rows
+    if (c.cc_minor == 0) return "sm_80 in a -DPEER_AMPERE=ON build";   // A100/A30: no FP8 tensor cores, reads experts through the integer row kernels
     return {};
 }
 bool gpu_peer_supported(const GpuCard& c) { return c.cc_major == 0 || core::cuda_cc_is_ours(c.cc_major, c.cc_minor) || gpu_peer_old_arch(c); }

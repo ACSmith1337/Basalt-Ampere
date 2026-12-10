@@ -524,8 +524,11 @@ private:
         const int dev = gpus.cards[1].device;
         // the prompt path's kernels are compiled for this build's own architecture only, and the peer's whole job
         // here is the prompt split: -DPEER_ADA=ON / -DPEER_AMPERE=ON widen the expert kernels, which this model has
-        // none of. An older second card is refused rather than handed layers it has no kernel image for.
-        if (!core::cuda_cc_is_ours(gpus.cards[1].info.cc_major, gpus.cards[1].info.cc_minor)) {
+        // none of. An older second card is refused rather than handed layers it has no kernel image for. A card of
+        // unknown architecture (cc 0,0 — no NVML and CUDA_VISIBLE_DEVICES set) cannot be judged older, and this
+        // refusal exists only to catch older cards, so it continues: the same pass-through gpu_peer_supported gives
+        // a cc-unknown card. PR #442 refused here; this is the port's one deliberate divergence from it.
+        if (gpus.cards[1].info.cc_major != 0 && !core::cuda_cc_is_ours(gpus.cards[1].info.cc_major, gpus.cards[1].info.cc_minor)) {
             err = "gpu-mode peer: " + gpus.cards[1].label + " reads no prompt layers; they run on " +
                   core::cuda_cc_name() + " only";
             return false;

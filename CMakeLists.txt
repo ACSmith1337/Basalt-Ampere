@@ -897,8 +897,8 @@ if(PEER_ADA OR PEER_AMPERE)
   endif()
   if(PEER_AMPERE)
     # sm_80 (A100/A30) carries the same s8 mma/ldmatrix as sm_89 and its own 16384-byte optin smem, so the peer
-    # kernels run unmodified; unlike sm_89 it has no MMQ path, so a Q2_0 row served by an sm_80 peer falls back to
-    # the Q8_1 path and reads more PCIe. sm_87 (Jetson Orin) is deliberately excluded: a car module is not a peer card.
+    # kernels run unmodified and serve their pack's own row format through the integer kernels (Ampere has no FP8
+    # tensor cores). sm_87 (Jetson Orin) is deliberately excluded: a car module is not a peer card.
     list(APPEND BASALT_PEER_GENCODE "--generate-code=arch=compute_86,code=sm_86" "--generate-code=arch=compute_80,code=sm_80")
   endif()
   set_source_files_properties(
